@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Album Finder — Group Face Recognition Gallery</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <meta name="theme-color" content="#6366f1" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Auth Screen -->
+  <main id="auth-view" class="auth-shell hidden">
+    <section class="auth-card">
+      <div class="brand-hero">
+        <div class="brand-icon" aria-hidden="true">✦</div>
+        <h1>Album Finder</h1>
+        <p>Smart human-detected &amp; face-recognized albums, isolated per group.</p>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-auth-tab="login" role="tab" aria-selected="true">Sign In</button>
+        <button type="button" class="tab-btn" data-auth-tab="register" role="tab" aria-selected="false">Create Account</button>
+      </div>
+
+      <form id="login-form" class="auth-form">
+        <label>
+          <span>Username</span>
+          <input type="text" name="username" autocomplete="username" required minlength="3" placeholder="e.g. alex" />
+        </label>
+        <label>
+          <span>Password</span>
+          <input type="password" name="password" autocomplete="current-password" required minlength="6" placeholder="••••••••" />
+        </label>
+        <p class="form-error hidden" id="login-error"></p>
+        <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+      </form>
+
+      <form id="register-form" class="auth-form hidden">
+        <label>
+          <span>Display Name</span>
+          <input type="text" name="display_name" autocomplete="name" required placeholder="e.g. Alex Rivera" />
+        </label>
+        <label>
+          <span>Username</span>
+          <input type="text" name="username" autocomplete="username" required minlength="3" pattern="[a-zA-Z0-9_.-]+" placeholder="e.g. alex" />
+        </label>
+        <label>
+          <span>Password (min 6 chars)</span>
+          <input type="password" name="password" autocomplete="new-password" required minlength="6" placeholder="••••••••" />
+        </label>
+        <p class="form-error hidden" id="register-error"></p>
+        <button type="submit" class="btn btn-primary btn-full">Create Account</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- Main App Shell -->
+  <div id="app-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo-mark">
+          <span class="brand-icon small" aria-hidden="true">✦</span>
+          <span class="logo-text">Album Finder</span>
+        </div>
+
+        <div class="group-controls">
+          <select id="group-select" aria-label="Active photo group"></select>
+          <span id="group-role-badge" class="role-badge">admin</span>
+          <button type="button" id="btn-copy-invite" class="pill-btn" title="Copy group invite code">
+            <span id="invite-code-label">GRP-XXXX</span>
+            <span class="copy-hint">Copy</span>
+          </button>
+          <button type="button" id="btn-new-group" class="btn btn-ghost btn-sm">+ Group</button>
+          <button type="button" id="btn-join-group" class="btn btn-ghost btn-sm">Join</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <label class="btn btn-primary upload-label" id="upload-label">
+          <input type="file" id="file-upload-input" accept="image/*,video/*" multiple hidden />
+          <span>+ Upload Media</span>
+        </label>
+        <button type="button" id="btn-theme-toggle" class="btn btn-ghost btn-sm" title="Toggle theme">◐</button>
+        <div class="user-pill">
+          <span id="user-display-name">User</span>
+          <button type="button" id="btn-logout" class="btn btn-ghost btn-xs">Sign Out</button>
+        </div>
+      </div>
+    </header>
+
+    <nav class="subnav" aria-label="Gallery sections">
+      <div class="subnav-tabs">
+        <button type="button" class="nav-pill active" data-view="featured">Featured</button>
+        <button type="button" class="nav-pill" data-view="people">People</button>
+        <button type="button" class="nav-pill" data-view="places">Places</button>
+        <button type="button" class="nav-pill" data-view="photos">All Photos</button>
+        <button type="button" class="nav-pill" data-view="members">Group Members</button>
+      </div>
+      <form id="search-form" class="search-bar" role="search">
+        <input type="search" id="search-input" placeholder="Search people, places, sunset, night, 2025..." aria-label="Search group media" />
+        <button type="submit" class="btn btn-ghost btn-sm">Search</button>
+      </form>
+    </nav>
+
+    <main id="drop-zone" class="main-content">
+      <div id="upload-banner" class="upload-banner hidden">
+        <span class="spinner"></span>
+        <span id="upload-status-text">Detecting faces &amp; matching within group...</span>
+      </div>
+
+      <!-- Active Filter Header (Person or Moment) -->
+      <section id="filter-banner" class="filter-banner hidden">
+        <div class="filter-banner-info">
+          <img id="filter-avatar" class="filter-avatar hidden" alt="" />
+          <div>
+            <h2 id="filter-title">Filtered Album</h2>
+            <p id="filter-subtitle"></p>
+          </div>
+        </div>
+        <div class="filter-banner-actions">
+          <button type="button" id="btn-slideshow-filtered" class="btn btn-ghost btn-sm">▶ Slideshow</button>
+          <button type="button" id="btn-rename-active-person" class="btn btn-ghost btn-sm hidden">Rename Person</button>
+          <button type="button" id="btn-clear-filter" class="btn btn-primary btn-sm">Back to Gallery</button>
+        </div>
+      </section>
+
+      <!-- Featured View -->
+      <section id="view-featured" class="view-section">
+        <div class="section-block" id="moments-section">
+          <div class="section-header">
+            <h2>Featured Albums</h2>
+            <span class="section-sub">Auto-curated from detected people in this group</span>
+          </div>
+          <div id="moments-grid" class="moments-grid"></div>
+        </div>
+
+        <div class="section-block" id="featured-people-section">
+          <div class="section-header">
+            <h2>People in This Group</h2>
+            <button type="button" class="link-btn" data-jump="people">Manage &amp; Merge →</button>
+          </div>
+          <div id="featured-people-strip" class="people-strip"></div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-header">
+            <h2>Recent Photos</h2>
+            <div class="chip-row">
+              <span id="photo-count-badge" class="section-sub">0 photos</span>
+              <button type="button" id="btn-slideshow-featured" class="btn btn-ghost btn-xs">▶ Slideshow</button>
+            </div>
+          </div>
+          <div id="featured-photos-grid" class="photo-grid"></div>
+          <div style="text-align:center;margin-top:16px;">
+            <button type="button" id="btn-load-more-featured" class="btn btn-ghost hidden">Load More</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- People View -->
+      <section id="view-people" class="view-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>People &amp; Face Albums</h2>
+            <p class="section-sub">Faces are recognized and clustered strictly within this group's folder.</p>
+          </div>
+          <div class="chip-row">
+            <button type="button" id="btn-rescan-faces" class="btn btn-ghost btn-sm">Re-scan Group Faces</button>
+            <button type="button" id="btn-open-merge" class="btn btn-ghost btn-sm">Merge Duplicate Faces</button>
+          </div>
+        </div>
+        <div id="people-grid" class="people-grid"></div>
+      </section>
+
+      <!-- Places View -->
+      <section id="view-places" class="view-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>Places &amp; Map</h2>
+            <p class="section-sub">Photos grouped by EXIF GPS location within this group.</p>
+          </div>
+        </div>
+        <div id="places-map-card" class="places-map-card hidden">
+          <svg id="places-world-svg" viewBox="0 0 720 360" class="places-svg" aria-label="Photo locations map">
+            <rect width="720" height="360" fill="rgba(99,102,241,0.06)" rx="14" />
+            <line x1="0" y1="180" x2="720" y2="180" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+            <line x1="360" y1="0" x2="360" y2="360" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+          </svg>
+        </div>
+        <div id="places-grid" class="moments-grid"></div>
+      </section>
+
+      <!-- All Photos View -->
+      <section id="view-photos" class="view-section hidden">
+        <div class="section-header">
+          <h2>All Group Photos</h2>
+          <div class="chip-row" id="photo-filter-chips">
+            <button type="button" class="chip active" data-moment="">All</button>
+            <button type="button" class="chip" data-moment="favorites">♥ Favorites</button>
+            <button type="button" class="chip" data-moment="together">Group Moments (2+)</button>
+            <button type="button" class="chip" data-moment="solo">Solo Portraits</button>
+            <button type="button" class="chip" data-moment="videos">Videos</button>
+            <button type="button" class="chip" data-moment="scenery">No Faces</button>
+          </div>
+        </div>
+        <div id="all-photos-grid" class="photo-grid"></div>
+        <div style="text-align:center;margin-top:16px;">
+          <button type="button" id="btn-load-more-all" class="btn btn-ghost hidden">Load More</button>
+        </div>
+      </section>
+
+      <!-- Members View -->
+      <section id="view-members" class="view-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>Group Members &amp; Roles</h2>
+            <p class="section-sub">
+              Storage Drive: <strong id="group-drive-label">Default</strong> · Admins manage members &amp; roles; Contributors upload &amp; organize faces; Viewers browse &amp; download.
+            </p>
+          </div>
+          <button type="button" id="btn-delete-group" class="btn btn-danger btn-sm hidden">Delete Group</button>
+        </div>
+
+        <form id="add-member-form" class="add-member-bar hidden">
+          <input type="text" name="username" required placeholder="Add user by @username..." />
+          <select name="role" aria-label="Member role">
+            <option value="contributor">Contributor (Upload &amp; Face Tag)</option>
+            <option value="viewer">Viewer (View Only)</option>
+            <option value="admin">Admin (Full Control)</option>
+          </select>
+          <button type="submit" class="btn btn-primary btn-sm">+ Add Member</button>
+        </form>
+        <p class="form-error hidden" id="add-member-error"></p>
+
+        <div id="members-list" class="members-list"></div>
+
+        <div id="invites-section" class="invites-section hidden">
+          <div class="section-header" style="margin-top: 28px;">
+            <div>
+              <h3>Per-User Invite Codes</h3>
+              <p class="section-sub">Generate a unique, single-use code for each person with their assigned role.</p>
+            </div>
+          </div>
+          <form id="create-invite-form" class="add-member-bar">
+            <input type="text" name="invited_label" maxlength="60" placeholder="Who is this for? (e.g. Mom, Rahul)" />
+            <select name="role" aria-label="Invite role">
+              <option value="contributor">Contributor</option>
+              <option value="viewer">Viewer (View Only)</option>
+              <option value="admin">Admin</option>
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm">+ Generate User Code</button>
+          </form>
+          <div id="invites-list" class="members-list"></div>
+        </div>
+
+        <div id="import-section" class="invites-section hidden">
+          <div class="section-header" style="margin-top: 28px;">
+            <div>
+              <h3>Import Existing NAS / Drive Folder</h3>
+              <p class="section-sub">Scan a folder inside a mounted storage drive to import photos &amp; videos (skips duplicates).</p>
+            </div>
+          </div>
+          <form id="import-folder-form" class="add-member-bar">
+            <input type="text" name="folder_path" required placeholder="/mnt/drives/drive1/old-vacation" />
+            <button type="submit" class="btn btn-primary btn-sm">Scan &amp; Import</button>
+          </form>
+        </div>
+
+        <div id="health-section" class="invites-section hidden">
+          <div class="section-header" style="margin-top: 28px;">
+            <div>
+              <h3>Storage Health &amp; Database Backups</h3>
+              <p class="section-sub" id="storage-health-summary">Loading storage metrics...</p>
+            </div>
+            <button type="button" id="btn-run-backup" class="btn btn-ghost btn-sm">Backup DB Now</button>
+          </div>
+          <div id="backups-list" class="members-list"></div>
+        </div>
+      </section>
+
+      <div id="empty-state" class="empty-state hidden">
+        <div class="empty-icon">📷</div>
+        <h3>No photos in this view yet</h3>
+        <p>Drag &amp; drop photos here or click <strong>+ Upload Photos</strong> to detect faces automatically.</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- Photo Lightbox Dialog -->
+  <dialog id="lightbox-dialog" class="lightbox-dialog">
+    <div class="lightbox-shell">
+      <div class="lightbox-toolbar">
+        <div class="lightbox-meta-top">
+          <span id="lightbox-title">Photo</span>
+          <span id="lightbox-uploader" class="muted"></span>
+        </div>
+        <div class="lightbox-actions">
+          <button type="button" id="btn-fav-photo" class="btn btn-ghost btn-sm">♡ Favorite</button>
+          <button type="button" id="btn-toggle-boxes" class="btn btn-ghost btn-sm">Hide Face Boxes</button>
+          <a id="btn-download-photo" class="btn btn-ghost btn-sm" download>Download</a>
+          <button type="button" id="btn-edit-photo" class="btn btn-ghost btn-sm">Edit Title</button>
+          <button type="button" id="btn-delete-photo" class="btn btn-danger btn-sm">Delete</button>
+          <button type="button" id="btn-close-lightbox" class="btn btn-ghost btn-sm" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="lightbox-stage">
+        <div class="lightbox-img-wrap" id="lightbox-img-wrap">
+          <img id="lightbox-img" alt="Selected group photo" />
+          <video id="lightbox-video" class="hidden" controls playsinline></video>
+          <div id="face-boxes-layer" class="face-boxes-layer"></div>
+        </div>
+      </div>
+
+      <div class="lightbox-footer" id="lightbox-people-chips"></div>
+      <div class="lightbox-comments">
+        <div id="comments-list" class="comments-list"></div>
+        <form id="comment-form" class="comment-form">
+          <input type="text" name="body" required maxlength="600" placeholder="Add a comment on this memory..." />
+          <button type="submit" class="btn btn-primary btn-sm">Post</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Slideshow Dialog -->
+  <dialog id="slideshow-dialog" class="slideshow-dialog">
+    <div class="slideshow-shell">
+      <div class="slideshow-top">
+        <span id="slideshow-counter">1 / 1</span>
+        <div class="lightbox-actions">
+          <button type="button" id="btn-slide-prev" class="btn btn-ghost btn-sm">← Prev</button>
+          <button type="button" id="btn-slide-play" class="btn btn-ghost btn-sm">Pause</button>
+          <button type="button" id="btn-slide-next" class="btn btn-ghost btn-sm">Next →</button>
+          <button type="button" id="btn-slide-close" class="btn btn-ghost btn-sm">✕</button>
+        </div>
+      </div>
+      <div class="slideshow-stage">
+        <img id="slideshow-img" alt="Slideshow photo" />
+      </div>
+      <div class="slideshow-caption" id="slideshow-caption"></div>
+    </div>
+  </dialog>
+
+  <!-- Create Group Dialog -->
+  <dialog id="create-group-dialog" class="modal-dialog">
+    <form method="dialog" id="create-group-form" class="modal-form">
+      <h3>Create Photo Group</h3>
+      <p class="muted">Photos and face recognition in this group stay isolated from other groups.</p>
+      <label>
+        <span>Group Name</span>
+        <input type="text" name="name" required maxlength="80" placeholder="e.g. Family Vacation 2026" />
+      </label>
+      <label>
+        <span>Description (optional)</span>
+        <input type="text" name="description" maxlength="200" placeholder="Shared memories &amp; people" />
+      </label>
+      <label>
+        <span>Storage Drive</span>
+        <select name="storage_drive" id="create-group-drive-select"></select>
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog="create-group-dialog">Cancel</button>
+        <button type="submit" class="btn btn-primary">Create Group</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Join Group Dialog -->
+  <dialog id="join-group-dialog" class="modal-dialog">
+    <form method="dialog" id="join-group-form" class="modal-form">
+      <h3>Join a Photo Group</h3>
+      <p class="muted">Enter the invite code shared by a group member (e.g. GRP-A1B2C3).</p>
+      <label>
+        <span>Invite Code</span>
+        <input type="text" name="invite_code" required placeholder="GRP-XXXXXX" />
+      </label>
+      <p class="form-error hidden" id="join-group-error"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog="join-group-dialog">Cancel</button>
+        <button type="submit" class="btn btn-primary">Join Group</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Rename Person Dialog -->
+  <dialog id="rename-person-dialog" class="modal-dialog">
+    <form method="dialog" id="rename-person-form" class="modal-form">
+      <h3>Name This Person</h3>
+      <p class="muted">This name applies to all matching faces in this group.</p>
+      <input type="hidden" name="cluster_id" />
+      <label>
+        <span>Person Name</span>
+        <input type="text" name="name" required maxlength="60" placeholder="e.g. Sarah" />
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog="rename-person-dialog">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Name</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Merge People Dialog -->
+  <dialog id="merge-people-dialog" class="modal-dialog">
+    <form method="dialog" id="merge-people-form" class="modal-form">
+      <h3>Merge Duplicate Face Clusters</h3>
+      <p class="muted">Combine two clusters of the same person within this group.</p>
+      <label>
+        <span>Merge From (will be combined)</span>
+        <select name="source_cluster_id" id="merge-source-select" required></select>
+      </label>
+      <label>
+        <span>Into Person (kept)</span>
+        <select name="target_cluster_id" id="merge-target-select" required></select>
+      </label>
+      <p class="form-error hidden" id="merge-error"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog="merge-people-dialog">Cancel</button>
+        <button type="submit" class="btn btn-primary">Merge Faces</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

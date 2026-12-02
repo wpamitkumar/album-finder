@@ -1,0 +1,9 @@
+{
+  "name": "Album Finder — Group Face Gallery",
+  "short_name": "Album Finder",
+  "description": "Group-based human-detected & face-recognized photo and video gallery",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#6366f1"
+}

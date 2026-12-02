@@ -1,0 +1,24 @@
+services:
+  album-finder:
+    build: .
+    container_name: album-finder
+    ports:
+      - "8000:8000"
+    environment:
+      - JWT_SECRET=${JWT_SECRET:-}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
+      - FACE_MATCH_THRESHOLD=${FACE_MATCH_THRESHOLD:-0.40}
+      - DATA_DIR=/app/data
+      - MODELS_DIR=/app/models
+      # Configure multiple storage drives as Name:/container/path (comma-separated)
+      # Default (/app/data/groups) is always available.
+      - STORAGE_DRIVES=${STORAGE_DRIVES:-Default:/app/data/groups}
+    volumes:
+      - album_data:/app/data
+      # Mount additional host/NAS drives below and register them in STORAGE_DRIVES above:
+      # - /mnt/drive1/album-groups:/mnt/drives/drive1
+      # - /mnt/drive2/album-groups:/mnt/drives/drive2
+    restart: unless-stopped
+
+volumes:
+  album_data:
