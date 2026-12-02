@@ -14,13 +14,13 @@ from pydantic import BaseModel, Field
 
 from backend.auth import get_current_user, require_group_member
 from backend.backup_worker import create_db_backup, list_backups
-from backend.config import DB_PATH, MAX_UPLOAD_MB, get_group_dirs, get_storage_drives
+from backend.config import DATA_DIR, DB_PATH, MAX_UPLOAD_MB, get_group_dirs, get_storage_drives
 from backend.database import db_session
 from backend.face_engine import (
     invalidate_cluster_cache,
     match_or_create_cluster,
     process_photo_bytes,
-    process_video_bytes,
+    process_video_file,
     recompute_cluster_stats,
 )
 
@@ -136,19 +136,27 @@ def _fts_query_expr(raw_q: str) -> str:
     return " AND ".join(f'"{t}"*' for t in tokens)
 
 
-def _ingest_single_media(
+def _ingest_single_media_file(
     group_id: str,
     user_id: str,
     storage_drive: str,
     original_name: str,
     ext: str,
-    raw_bytes: bytes,
+    file_path: Path,
 ) -> tuple[bool, int]:
     """
-    Deduplicate by SHA-256 within group, process image/video + faces, and save to DB.
+    Stream SHA-256 deduplication within group, process image/video + faces, and save to DB.
     Returns (was_skipped_duplicate, faces_count).
     """
-    file_hash = hashlib.sha256(raw_bytes).hexdigest()
+    h = hashlib.sha256()
+    with file_path.open("rb") as f:
+        while True:
+            buf = f.read(1024 * 1024)
+            if not buf:
+                break
+            h.update(buf)
+    file_hash = h.hexdigest()
+
     with db_session() as conn:
         dup = conn.execute(
             "SELECT id FROM photos WHERE group_id = ? AND file_hash = ?",
@@ -158,9 +166,9 @@ def _ingest_single_media(
         return True, 0
 
     if ext in VIDEO_EXTENSIONS:
-        processed = process_video_bytes(raw_bytes, ext, group_id, storage_drive)
+        processed = process_video_file(file_path, ext, group_id, storage_drive)
     else:
-        processed = process_photo_bytes(raw_bytes, group_id, storage_drive, ext=ext)
+        processed = process_photo_bytes(file_path.read_bytes(), group_id, storage_drive, ext=ext)
 
     now = datetime.now(timezone.utc).isoformat()
     with db_session() as conn:
@@ -238,7 +246,8 @@ def _run_upload_job(
     group_id: str,
     user_id: str,
     storage_drive: str,
-    items: list[tuple[str, str, bytes]],
+    items: list[tuple[str, str, Path]],
+    cleanup_temp: bool = True,
 ) -> None:
     with db_session() as conn:
         conn.execute("UPDATE upload_jobs SET status = 'processing' WHERE id = ?", (job_id,))
@@ -248,23 +257,28 @@ def _run_upload_job(
     faces_count = 0
 
     try:
-        for original_name, ext, raw_bytes in items:
+        for original_name, ext, temp_path in items:
             try:
-                skipped, n_faces = _ingest_single_media(
+                skipped, n_faces = _ingest_single_media_file(
                     group_id=group_id,
                     user_id=user_id,
                     storage_drive=storage_drive,
                     original_name=original_name,
                     ext=ext,
-                    raw_bytes=raw_bytes,
+                    file_path=temp_path,
                 )
                 if skipped:
                     skipped_count += 1
                 else:
                     faces_count += n_faces
             except Exception:
-                # Continue processing remaining items in bulk upload
                 pass
+            finally:
+                if cleanup_temp:
+                    try:
+                        temp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
             processed_count += 1
             with db_session() as conn:
                 conn.execute(
@@ -298,36 +312,49 @@ async def upload_photos(
         raise HTTPException(status_code=400, detail="No files provided")
 
     max_bytes = MAX_UPLOAD_MB * 1024 * 1024
-    staged_items: list[tuple[str, str, bytes]] = []
+    temp_dir = DATA_DIR / "tmp_uploads"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    staged_items: list[tuple[str, str, Path]] = []
 
-    for upload in files:
-        ext = Path(upload.filename or "photo.jpg").suffix.lower()
-        if ext and ext not in ALLOWED_EXTENSIONS:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unsupported file type '{ext}'. Allowed: jpg, png, webp, bmp, mp4, mov, webm, mkv",
-            )
-
-        chunks = []
-        total_read = 0
-        while True:
-            chunk = await upload.read(1024 * 1024)
-            if not chunk:
-                break
-            total_read += len(chunk)
-            if total_read > max_bytes:
+    try:
+        for upload in files:
+            ext = Path(upload.filename or "photo.jpg").suffix.lower()
+            if ext and ext not in ALLOWED_EXTENSIONS:
                 raise HTTPException(
-                    status_code=413,
-                    detail=f"File '{upload.filename}' exceeds {MAX_UPLOAD_MB}MB limit",
+                    status_code=400,
+                    detail=f"Unsupported file type '{ext}'. Allowed: jpg, png, webp, bmp, heic, mp4, mov, webm, mkv",
                 )
-            chunks.append(chunk)
-        raw_bytes = b"".join(chunks)
-        if not _is_valid_media_magic(raw_bytes[:16]):
-            raise HTTPException(
-                status_code=400,
-                detail=f"File '{upload.filename}' is not a valid supported image or video format",
-            )
-        staged_items.append((upload.filename or "photo.jpg", ext or ".jpg", raw_bytes))
+
+            temp_path = temp_dir / f"{uuid.uuid4()}{ext or '.jpg'}"
+            total_read = 0
+            header = b""
+            with temp_path.open("wb") as out_f:
+                while True:
+                    chunk = await upload.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    if not header:
+                        header = chunk[:16]
+                        if not _is_valid_media_magic(header):
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"File '{upload.filename}' is not a valid supported image or video format",
+                            )
+                    total_read += len(chunk)
+                    if total_read > max_bytes:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"File '{upload.filename}' exceeds {MAX_UPLOAD_MB}MB limit",
+                        )
+                    out_f.write(chunk)
+            staged_items.append((upload.filename or "photo.jpg", ext or ".jpg", temp_path))
+    except Exception:
+        for _, _, p in staged_items:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
 
     job_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
@@ -347,6 +374,7 @@ async def upload_photos(
         current_user["id"],
         storage_drive,
         staged_items,
+        True,
     )
     return {"job_id": job_id, "total_files": len(staged_items)}
 
@@ -385,14 +413,13 @@ def _run_import_job(
     try:
         for file_path in file_paths:
             try:
-                raw_bytes = file_path.read_bytes()
-                skipped, n_faces = _ingest_single_media(
+                skipped, n_faces = _ingest_single_media_file(
                     group_id=group_id,
                     user_id=user_id,
                     storage_drive=storage_drive,
                     original_name=file_path.name,
                     ext=file_path.suffix.lower(),
-                    raw_bytes=raw_bytes,
+                    file_path=file_path,
                 )
                 if skipped:
                     skipped_count += 1

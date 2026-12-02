@@ -44,7 +44,7 @@ CORS_ORIGINS = [
 
 FACE_DETECT_SCORE_THRESHOLD = float(os.getenv("FACE_DETECT_SCORE_THRESHOLD", "0.75"))
 FACE_MATCH_THRESHOLD = float(os.getenv("FACE_MATCH_THRESHOLD", "0.40"))
-MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "25"))
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "1024"))
 
 
 def ensure_directories() -> None:

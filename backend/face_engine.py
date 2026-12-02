@@ -322,20 +322,22 @@ def process_photo_bytes(
     )
 
 
-def process_video_bytes(
-    raw_bytes: bytes,
+def process_video_file(
+    src_video_path: Path,
     ext: str,
     group_id: str,
     storage_drive: str = "Default",
 ) -> ProcessedPhoto:
-    """Save video to group's folder, generate thumbnail, and detect faces on sampled keyframes."""
+    """Move/save video to group's folder, generate thumbnail, and detect faces on sampled keyframes."""
     uploads_dir, thumbs_dir, faces_dir = get_group_dirs(group_id, storage_drive)
     photo_id = str(uuid.uuid4())
     safe_ext = ext if ext in {".mp4", ".mov", ".webm", ".mkv", ".m4v"} else ".mp4"
     filename = f"{photo_id}{safe_ext}"
     thumb_filename = f"{photo_id}_thumb.jpg"
     video_path = uploads_dir / filename
-    video_path.write_bytes(raw_bytes)
+    import shutil
+
+    shutil.copy2(src_video_path, video_path)
 
     cap = cv2.VideoCapture(str(video_path))
     frames_pil: list[Image.Image] = []

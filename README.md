@@ -32,7 +32,7 @@ Then open **http://localhost:8000** in your browser.
 | `JWT_SECRET` | `dev-secret-change-in-production` | Secret key for signing JWT auth tokens |
 | `FACE_MATCH_THRESHOLD` | `0.40` | Cosine similarity threshold for matching faces within a group |
 | `FACE_DETECT_SCORE_THRESHOLD` | `0.75` | Minimum confidence for YuNet face detection |
-| `MAX_UPLOAD_MB` | `25` | Maximum upload size per image in MB |
+| `MAX_UPLOAD_MB` | `1024` | Maximum upload size per file in MB (1 GB) |
 | `STORAGE_DRIVES` | `Default:/app/data/groups` | Comma-separated `Name:/container/path` list for multi-drive group storage |
 
 ## Using Multiple Drives on a Home Server

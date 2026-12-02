@@ -7,6 +7,7 @@ services:
     environment:
       - JWT_SECRET=${JWT_SECRET:-}
       - CORS_ORIGINS=${CORS_ORIGINS:-}
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-1024}
       - FACE_MATCH_THRESHOLD=${FACE_MATCH_THRESHOLD:-0.40}
       - DATA_DIR=/app/data
       - MODELS_DIR=/app/models
